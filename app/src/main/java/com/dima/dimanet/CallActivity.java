@@ -156,10 +156,7 @@ public class CallActivity extends Activity {
     private void createRtc(JSONArray iceArray){
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext()).createInitializationOptions());
         egl=EglBase.create();
-        audioModule=JavaAudioDeviceModule.builder(getApplicationContext())
-            .setUseHardwareAcousticEchoCanceler(false)
-            .setUseHardwareNoiseSuppressor(false)
-            .createAudioDeviceModule();
+        audioModule=JavaAudioDeviceModule.builder(getApplicationContext()).createAudioDeviceModule();
         factory=PeerConnectionFactory.builder().setAudioDeviceModule(audioModule)
             .setVideoEncoderFactory(new DefaultVideoEncoderFactory(egl.getEglBaseContext(),true,true))
             .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext())).createPeerConnectionFactory();
@@ -200,13 +197,17 @@ public class CallActivity extends Activity {
             }
         });
         if(peer==null)throw new IllegalStateException("WebRTC не создал соединение.");
-        MediaConstraints constraints=new MediaConstraints();audioSource=factory.createAudioSource(constraints);
+        MediaConstraints constraints=new MediaConstraints();
+        constraints.mandatory.add(new MediaConstraints.KeyValuePair("googEchoCancellation","true"));
+        constraints.mandatory.add(new MediaConstraints.KeyValuePair("googNoiseSuppression","true"));
+        constraints.mandatory.add(new MediaConstraints.KeyValuePair("googAutoGainControl","true"));
+        audioSource=factory.createAudioSource(constraints);
         audioTrack=factory.createAudioTrack("dima_audio",audioSource);
+        // Схема как в веб-версии: микрофон добавляется через addTrack().
+        audioSender=peer.addTrack(audioTrack,java.util.Collections.singletonList("dima_audio_stream"));
         RtpTransceiver.RtpTransceiverInit init=new RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);
-        RtpTransceiver audioTransceiver=peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,init);
         RtpTransceiver videoTransceiver=peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,init);
-        audioSender=audioTransceiver.getSender();videoSender=videoTransceiver.getSender();
-        audioSender.setTrack(audioTrack,false);videoSender.setTrack(null,false);
+        videoSender=videoTransceiver.getSender();
     }
 
     private void attachRemote(VideoTrack track){remoteTrack=track;main.post(()->{if(!finished&&remoteRenderer!=null){track.addSink(remoteRenderer);setStatus("Получаем видео…");}});}
