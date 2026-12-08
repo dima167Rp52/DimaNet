@@ -1,6 +1,15 @@
 package com.dima.dimanet;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.media.MediaRecorder;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.URLEncoder;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -28,6 +37,10 @@ public class MainActivity extends Activity {
     private JSONArray contacts=new JSONArray();
     private LinearLayout root, list, chatMessages;
     private EditText serverField,nickField,passField,nameField,addField,messageField;
+    private LinearLayout searchResults;
+    private MediaRecorder voiceRecorder;
+    private File voiceFile;
+    private boolean recordingVoice=false;
     private TextView status, headerTitle;
     private boolean showingRegister=false, chatOpen=false, polling=false;
 
@@ -118,9 +131,7 @@ public class MainActivity extends Activity {
         status=text("● ПОДКЛЮЧЕНО",11,0xFF70D69A,true);top.addView(status);
         TextView welcome=text(displayName+"  ·  @"+nick,13,MUTED,false);LinearLayout.LayoutParams wp=match();wp.topMargin=dp(3);root.addView(welcome,wp);
         TextView section=text("Сообщения",21,WHITE,true);LinearLayout.LayoutParams sec=match();sec.topMargin=dp(22);root.addView(section,sec);
-        LinearLayout add=new LinearLayout(this);add.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ap=match();ap.topMargin=dp(12);root.addView(add,ap);
-        addField=new EditText(this);addField.setSingleLine(true);addField.setHint("@ник контакта");addField.setTextColor(WHITE);addField.setHintTextColor(MUTED);addField.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));add.addView(addField,new LinearLayout.LayoutParams(0,dp(48),1));
-        Button addBtn=button("Добавить");add.addView(addBtn);addBtn.setOnClickListener(v->addContact());
+        Button searchBtn=button("⌕  Найти контакт");LinearLayout.LayoutParams ap=match();ap.topMargin=dp(12);root.addView(searchBtn,ap);searchBtn.setOnClickListener(v->openContactSearch());
         ScrollView scroll=new ScrollView(this);LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(-1,0,1);slp.topMargin=dp(10);root.addView(scroll,slp);
         list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
         Button logout=button("Выйти из аккаунта");LinearLayout.LayoutParams lp=match();lp.topMargin=dp(8);root.addView(logout,lp);logout.setOnClickListener(v->logout());
@@ -163,7 +174,9 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);LinearLayout.LayoutParams sc= new LinearLayout.LayoutParams(-1,0,1);sc.topMargin=dp(12);root.addView(scroll,sc);
         chatMessages=new LinearLayout(this);chatMessages.setOrientation(LinearLayout.VERTICAL);scroll.addView(chatMessages);
         LinearLayout composer=new LinearLayout(this);composer.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams cp=match();cp.topMargin=dp(10);root.addView(composer,cp);
+        Button attach=button("＋");composer.addView(attach);attach.setOnClickListener(v->pickFile());
         messageField=new EditText(this);messageField.setSingleLine(false);messageField.setMaxLines(4);messageField.setHint("Сообщение...");messageField.setTextColor(WHITE);messageField.setHintTextColor(MUTED);messageField.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));composer.addView(messageField,new LinearLayout.LayoutParams(0,dp(52),1));
+        Button voice=button("🎙");composer.addView(voice);voice.setOnClickListener(v->toggleVoiceRecording(voice));
         Button send=button("➤");composer.addView(send);send.setOnClickListener(v->sendMessage());
         loadChat(true);startPolling();
     }
@@ -198,6 +211,100 @@ public class MainActivity extends Activity {
         polling=false;handler.removeCallbacks(pollTask);io.execute(()->{try{api.post("/api/logout",new JSONObject(),token);}catch(Exception ignored){}
             token="";getSharedPreferences("dnet",MODE_PRIVATE).edit().remove("token").apply();runOnUiThread(this::showAuth);});
     }
+
+    private void openContactSearch(){
+        polling=false;handler.removeCallbacks(pollTask);baseRoot();
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);root.addView(top,match());
+        TextView back=text("‹  Назад",16,ACCENT,true);top.addView(back);back.setOnClickListener(v->showHome());
+        TextView title=text("Поиск контактов",21,WHITE,true);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.leftMargin=dp(14);top.addView(title,tp);
+        LinearLayout search=new LinearLayout(this);search.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams sp=match();sp.topMargin=dp(18);root.addView(search,sp);
+        EditText q=new EditText(this);q.setSingleLine(true);q.setHint("Ник или отображаемое имя");q.setTextColor(WHITE);q.setHintTextColor(MUTED);q.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));search.addView(q,new LinearLayout.LayoutParams(0,dp(50),1));
+        Button go=button("⌕");search.addView(go);go.setOnClickListener(v->searchUsers(q.getText().toString().trim()));
+        q.setOnEditorActionListener((v,action,event)->{searchUsers(q.getText().toString().trim());return true;});
+        ScrollView sc=new ScrollView(this);LinearLayout.LayoutParams sl= new LinearLayout.LayoutParams(-1,0,1);sl.topMargin=dp(14);root.addView(sc,sl);
+        searchResults=new LinearLayout(this);searchResults.setOrientation(LinearLayout.VERTICAL);sc.addView(searchResults);
+        searchUsers("");
+    }
+    private void searchUsers(String query){
+        if(searchResults==null)return;searchResults.removeAllViews();
+        if(query.length()<2){searchResults.addView(text("Введи минимум 2 символа для поиска.",14,MUTED,false));return;}
+        searchResults.addView(text("Ищем…",14,MUTED,false));
+        io.execute(()->{try{
+            String encoded=URLEncoder.encode(query,"UTF-8");
+            JSONObject data=api.get("/api/users/search?q="+encoded,token);
+            JSONArray users=data.optJSONArray("users");if(users==null)users=new JSONArray();
+            JSONArray found=users;
+            runOnUiThread(()->renderSearchResults(found));
+        }catch(Exception e){runOnUiThread(()->{if(searchResults!=null){searchResults.removeAllViews();searchResults.addView(text("Ошибка поиска: "+message(e),14,0xFFFF8585,false));}});}});
+    }
+    private void renderSearchResults(JSONArray users){
+        if(searchResults==null)return;searchResults.removeAllViews();
+        if(users.length()==0){searchResults.addView(text("Совпадений не найдено.",14,MUTED,false));return;}
+        for(int i=0;i<users.length();i++){
+            JSONObject u=users.optJSONObject(i);if(u==null)continue;
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(12),dp(8),dp(12));row.setBackgroundColor(PANEL);
+            LinearLayout.LayoutParams rp=match();rp.bottomMargin=dp(7);searchResults.addView(row,rp);
+            LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+            info.addView(text(u.optString("name"),16,WHITE,true));info.addView(text("@"+u.optString("nick"),12,MUTED,false));
+            if(u.optBoolean("is_contact")){row.addView(text("Уже в контактах",12,0xFF70D69A,true));}
+            else{Button add=button("Добавить");row.addView(add);String userNick=u.optString("nick");add.setOnClickListener(v->addContactByNick(userNick,add));}
+        }
+    }
+    private void addContactByNick(String userNick,Button button){
+        button.setEnabled(false);io.execute(()->{try{JSONObject b=new JSONObject();b.put("nick",userNick);api.post("/api/contacts",b,token);
+            runOnUiThread(()->{button.setText("Добавлен");button.setEnabled(false);refreshContacts(false);});}
+            catch(Exception e){runOnUiThread(()->{button.setEnabled(true);toast(message(e));});}});
+    }
+    private void pickFile(){
+        if(activePeer<0)return;
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");
+        startActivityForResult(i,4101);
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==4101&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
+            Uri uri=data.getData();io.execute(()->{
+                File temp=null;try{
+                    String name="attachment_"+System.currentTimeMillis();
+                    temp=new File(getCacheDir(),name);
+                    try(InputStream in=getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)){
+                        byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                    }
+                    api.uploadFile(temp,activePeer,false,token);runOnUiThread(()->{toast("Файл отправлен");loadChat(false);});
+                }catch(Exception e){runOnUiThread(()->toast("Не удалось отправить файл: "+message(e)));}
+                finally{if(temp!=null)temp.delete();}
+            });
+        }
+    }
+    private void toggleVoiceRecording(Button button){
+        if(recordingVoice){stopVoiceRecording(button);return;}
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},4102);return;
+        }
+        try{
+            voiceFile=new File(getCacheDir(),"voice_"+System.currentTimeMillis()+".m4a");
+            voiceRecorder=new MediaRecorder();voiceRecorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            voiceRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);voiceRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            voiceRecorder.setAudioSamplingRate(44100);voiceRecorder.setAudioEncodingBitRate(96000);voiceRecorder.setOutputFile(voiceFile.getAbsolutePath());
+            voiceRecorder.prepare();voiceRecorder.start();recordingVoice=true;button.setText("⏹");toast("Запись идёт. Нажми ⏹ для отправки.");
+        }catch(Exception e){releaseRecorder();toast("Не удалось начать запись: "+message(e));}
+    }
+    private void stopVoiceRecording(Button button){
+        try{voiceRecorder.stop();}catch(Exception ignored){}
+        releaseRecorder();recordingVoice=false;button.setText("🎙");
+        if(voiceFile==null||!voiceFile.exists()||voiceFile.length()==0){toast("Запись не получилась.");return;}
+        int peer=activePeer;File send=voiceFile;voiceFile=null;
+        io.execute(()->{try{api.uploadFile(send,peer,true,token);runOnUiThread(()->{toast("Голосовое сообщение отправлено");loadChat(false);});}
+            catch(Exception e){runOnUiThread(()->toast("Не удалось отправить запись: "+message(e)));}
+            finally{send.delete();}});
+    }
+    private void releaseRecorder(){if(voiceRecorder!=null){try{voiceRecorder.reset();voiceRecorder.release();}catch(Exception ignored){}voiceRecorder=null;}}
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==4102&&grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED)toast("Нажми 🎙 ещё раз, чтобы начать запись.");
+        else if(requestCode==4102)toast("Нужно разрешение на микрофон для записи голосовых сообщений.");
+    }
+
     private void hideKeyboard(){try{((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(root.getWindowToken(),0);}catch(Exception ignored){}}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     private String message(Exception e){String s=e.getMessage();return s==null?"Ошибка подключения":s;}
