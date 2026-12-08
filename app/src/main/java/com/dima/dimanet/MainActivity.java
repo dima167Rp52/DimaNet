@@ -1,6 +1,8 @@
 package com.dima.dimanet;
 
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.os.Environment;
 import android.content.Intent;
 import android.net.Uri;
 import android.media.MediaRecorder;
@@ -194,7 +196,11 @@ public class MainActivity extends Activity {
         for(int i=0;i<msgs.length();i++){JSONObject m=msgs.optJSONObject(i);if(m==null)continue;
             boolean mine=m.optBoolean("mine");LinearLayout line=new LinearLayout(this);line.setGravity(mine?Gravity.RIGHT:Gravity.LEFT);
             LinearLayout.LayoutParams lp=match();lp.bottomMargin=dp(7);chatMessages.addView(line,lp);
-            TextView bubble=text(m.optString("text",m.optString("name","Файл")),14,WHITE,false);bubble.setPadding(dp(12),dp(9),dp(12),dp(9));bubble.setMaxWidth(getResources().getDisplayMetrics().widthPixels*3/4);bubble.setBackgroundColor(mine?0xFF354A8C:PANEL);line.addView(bubble);
+            String kind=m.optString("kind","text");
+            String fileName=m.optString("name","Файл");
+            String shown=kind.equals("audio")?"🎧 Голосовое сообщение · "+fileName:kind.equals("file")?"📎 "+fileName:m.optString("text",fileName);
+            TextView bubble=text(shown,14,WHITE,false);bubble.setPadding(dp(12),dp(9),dp(12),dp(9));bubble.setMaxWidth(getResources().getDisplayMetrics().widthPixels*3/4);bubble.setBackgroundColor(mine?0xFF354A8C:PANEL);line.addView(bubble);
+            if(kind.equals("audio")||kind.equals("file"))bubble.setOnClickListener(v->downloadMessage(m));
             TextView time=text(m.optString("time",""),10,MUTED,false);LinearLayout.LayoutParams tp=match();chatMessages.addView(time,tp);
         }
     }
@@ -225,6 +231,22 @@ public class MainActivity extends Activity {
         searchResults=new LinearLayout(this);searchResults.setOrientation(LinearLayout.VERTICAL);sc.addView(searchResults);
         searchUsers("");
     }
+
+    private void downloadMessage(JSONObject message){
+        String relative=message.optString("url","");
+        if(relative.isEmpty()||!relative.startsWith("/uploads/")){toast("Ссылка на файл недоступна.");return;}
+        try{
+            String filename=message.optString("name","DimaNet_file").replace("/","_").replace("\\\\","_");
+            DownloadManager.Request request=new DownloadManager.Request(Uri.parse(SERVER_URL+relative));
+            request.addRequestHeader("Authorization","Bearer "+token);
+            request.setTitle(filename);request.setDescription("Загрузка из DimaNet");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,filename);
+            DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+            manager.enqueue(request);toast("Файл загружается в папку Downloads.");
+        }catch(Exception e){toast("Не удалось скачать файл: "+message(e));}
+    }
+
     private void searchUsers(String query){
         if(searchResults==null)return;searchResults.removeAllViews();
         if(query.length()<2){searchResults.addView(text("Введи минимум 2 символа для поиска.",14,MUTED,false));return;}
