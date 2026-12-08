@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
     private JSONObject findContact(int id){for(int i=0;i<contacts.length();i++){JSONObject c=contacts.optJSONObject(i);if(c!=null&&c.optInt("id")==id)return c;}return null;}
     private void loadChat(boolean report){
         if(activePeer<0)return;int peer=activePeer;
-        io.execute(()->{try{JSONObject d=api.get("/api/messages?with="+peer,token);JSONArray msgs=d.optJSONArray("messages");if(msgs==null)msgs=new JSONArray();store.saveMessages(nick,peer,msgs);
+        io.execute(()->{try{JSONObject d=api.get("/api/messages?with="+peer,token);JSONArray parsed=d.optJSONArray("messages");final JSONArray msgs=parsed==null?new JSONArray():parsed;store.saveMessages(nick,peer,msgs);
                 runOnUiThread(()->{if(chatOpen&&activePeer==peer)renderMessages(msgs);});}
             catch(Exception e){JSONArray cached=store.getMessages(nick,peer);runOnUiThread(()->{if(chatOpen&&activePeer==peer){renderMessages(cached);if(report)toast("Показана сохранённая переписка: нет интернета.");}});}});
     }
