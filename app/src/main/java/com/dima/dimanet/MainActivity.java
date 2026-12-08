@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
 
     private void restoreSession(){
         io.execute(()->{try{JSONObject me=api.get("/api/me",token);displayName=me.getJSONObject("user").optString("name",nick);runOnUiThread(this::showHome);}
-            catch(Exception e){token="";getSharedPreferences("dnet",MODE_PRIVATE).edit().remove("token").apply();runOnUiThread(this::showAuth);}});
+            catch(Exception e){displayName=nick;runOnUiThread(()->{showHome();if(status!=null)status.setText("● ОФЛАЙН · СОХРАНЕНО");});}});
     }
 
     private void showHome(){
