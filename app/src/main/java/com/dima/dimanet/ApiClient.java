@@ -25,7 +25,7 @@ public class ApiClient {
             String filename=file.getName().replace("\\","_").replace("\"","_");
             out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
             byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
-            out.write(("\\r\\n--"+boundary+"--\\r\\n").getBytes(StandardCharsets.UTF_8));out.flush();
+            out.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));out.flush();
         }
         int code=c.getResponseCode();InputStream stream=code>=200&&code<300?c.getInputStream():c.getErrorStream();
         String response;try(InputStream in=stream;ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -36,7 +36,7 @@ public class ApiClient {
         return result;
     }
     private void writePart(OutputStream out,String boundary,String name,String value)throws IOException{
-            out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+name+"\"\r\n\r\n"+value+"\r\n").getBytes(StandardCharsets.UTF_8));
     }
 
     private JSONObject request(String method,String path,JSONObject body,String token)throws Exception{
