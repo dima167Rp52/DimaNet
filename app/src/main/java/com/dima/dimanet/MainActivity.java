@@ -214,12 +214,12 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lp=match();lp.bottomMargin=dp(3);chatMessages.addView(line,lp);
             LinearLayout bubble=new LinearLayout(this);bubble.setOrientation(LinearLayout.VERTICAL);
             bubble.setPadding(dp(12),dp(9),dp(12),dp(7));bubble.setBackgroundColor(mine?0xFF354A8C:PANEL);
-            bubble.setMinimumWidth(dp(110));bubble.setMaxWidth(getResources().getDisplayMetrics().widthPixels*3/4);line.addView(bubble);
+            bubble.setMinimumWidth(dp(110));line.addView(bubble);
             String filename=m.optString("name","Файл");
             if(kind.equals("image")||kind.equals("gif")){
                 TextView label=text("▧  "+filename,12,MUTED,false);bubble.addView(label);
                 ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,dp(190));imageParams.topMargin=dp(5);bubble.addView(image,imageParams);
+                LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(dp(230),dp(190));imageParams.topMargin=dp(5);bubble.addView(image,imageParams);
                 image.setOnClickListener(v->downloadMessage(m));
                 String mediaUrl=m.optString("url","");
                 io.execute(()->{
