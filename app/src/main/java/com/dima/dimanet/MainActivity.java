@@ -517,27 +517,66 @@ public class MainActivity extends Activity {
     }
     private void pickFile(){
         if(activePeer<0)return;
-        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");
-        startActivityForResult(i,4101);
+        String[] choices={"📷  Сделать фото","🖼  Выбрать из галереи","📁  Выбрать файл"};
+        new AlertDialog.Builder(this).setTitle("Прикрепить").setItems(choices,(dialog,which)->{
+            if(which==0){
+                Intent camera=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                if(camera.resolveActivity(getPackageManager())!=null)startActivityForResult(camera,TAKE_PHOTO);
+                else toast("Камера не найдена.");
+            }else if(which==1){
+                Intent gallery=new Intent(Intent.ACTION_GET_CONTENT);
+                gallery.setType("image/*");gallery.addCategory(Intent.CATEGORY_OPENABLE);
+                startActivityForResult(Intent.createChooser(gallery,"Выбрать изображение"),PICK_GALLERY);
+            }else{
+                Intent files=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                files.addCategory(Intent.CATEGORY_OPENABLE);files.setType("*/*");
+                startActivityForResult(files,PICK_FILE);
+            }
+        }).show();
     }
+
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
-        if(requestCode==4101&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
-            Uri uri=data.getData();io.execute(()->{
-                File temp=null;try{
-                    String originalName=getDisplayName(uri);
-                    if(originalName==null||originalName.trim().isEmpty())originalName="attachment_"+System.currentTimeMillis();
-                    originalName=originalName.replace("/","_").replace("\\","_");
-                    temp=new File(getCacheDir(),"upload_"+System.currentTimeMillis()+"_"+originalName);
-                    try(InputStream in=getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)){
-                        byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
-                    }
-                    api.uploadFile(temp,activePeer,false,token);runOnUiThread(()->{toast("Файл отправлен");loadChat(false);});
-                }catch(Exception e){runOnUiThread(()->toast("Не удалось отправить файл: "+message(e)));}
-                finally{if(temp!=null)temp.delete();}
-            });
+        if(resultCode!=RESULT_OK)return;
+        if((requestCode==PICK_FILE||requestCode==PICK_GALLERY)&&data!=null&&data.getData()!=null){
+            uploadSelectedUri(data.getData());
+        }else if(requestCode==TAKE_PHOTO&&data!=null&&data.getExtras()!=null){
+            Object value=data.getExtras().get("data");
+            if(value instanceof android.graphics.Bitmap){
+                android.graphics.Bitmap photoBitmap=(android.graphics.Bitmap)value;
+                int peer=activePeer;
+                io.execute(()->{
+                    File photo=new File(getCacheDir(),"camera_"+System.currentTimeMillis()+".jpg");
+                    try(FileOutputStream out=new FileOutputStream(photo)){
+                        photoBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,92,out);
+                        api.uploadFile(photo,peer,false,token);
+                        runOnUiThread(()->{toast("Фото отправлено");loadChat(false);});
+                    }catch(Exception e){runOnUiThread(()->toast("Не удалось отправить фото: "+message(e)));}
+                    finally{photo.delete();}
+                });
+            }else toast("Камера не вернула фотографию. Попробуй ещё раз.");
         }
     }
+
+    private void uploadSelectedUri(Uri uri){
+        int peer=activePeer;
+        io.execute(()->{
+            File temp=null;
+            try{
+                String originalName=getDisplayName(uri);
+                if(originalName==null||originalName.trim().isEmpty())originalName="attachment_"+System.currentTimeMillis();
+                originalName=originalName.replace("/","_").replace("\\","_");
+                temp=new File(getCacheDir(),"upload_"+System.currentTimeMillis()+"_"+originalName);
+                try(InputStream in=getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)){
+                    byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                }
+                api.uploadFile(temp,peer,false,token);
+                runOnUiThread(()->{toast("Файл отправлен");loadChat(false);});
+            }catch(Exception e){runOnUiThread(()->toast("Не удалось отправить файл: "+message(e)));}
+            finally{if(temp!=null)temp.delete();}
+        });
+    }
+
     private String getDisplayName(Uri uri){
         Cursor cursor=null;
         try{cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null);
