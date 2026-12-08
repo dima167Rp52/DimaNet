@@ -156,7 +156,10 @@ public class CallActivity extends Activity {
     private void createRtc(JSONArray iceArray){
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext()).createInitializationOptions());
         egl=EglBase.create();
-        audioModule=JavaAudioDeviceModule.builder(getApplicationContext()).createAudioDeviceModule();
+        audioModule=JavaAudioDeviceModule.builder(getApplicationContext())
+            .setUseHardwareAcousticEchoCanceler(false)
+            .setUseHardwareNoiseSuppressor(false)
+            .createAudioDeviceModule();
         factory=PeerConnectionFactory.builder().setAudioDeviceModule(audioModule)
             .setVideoEncoderFactory(new DefaultVideoEncoderFactory(egl.getEglBaseContext(),true,true))
             .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext())).createPeerConnectionFactory();
