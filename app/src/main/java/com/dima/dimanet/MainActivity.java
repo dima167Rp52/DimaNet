@@ -56,6 +56,8 @@ public class MainActivity extends Activity {
     private boolean showingRegister=false, chatOpen=false, polling=false;
     private String lastRenderedMessages="";
     private int lastRenderedPeer=-1;
+    private volatile boolean checkingIncomingCall=false;
+    private String shownIncomingCallId="";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -182,7 +184,11 @@ public class MainActivity extends Activity {
         JSONObject contact=findContact(peer);String name=contact==null?"Чат":contact.optString("name","Чат");
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);root.addView(top,match());
         TextView back=text("‹  Чаты",16,ACCENT,true);top.addView(back);back.setOnClickListener(v->showHome());
-        headerTitle=text(name,20,WHITE,true);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,dp(46),1);hp.leftMargin=dp(18);top.addView(headerTitle,hp);
+        headerTitle=text(name,18,WHITE,true);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,dp(46),1);hp.leftMargin=dp(12);top.addView(headerTitle,hp);
+        Button voiceCall=button("☎");voiceCall.setTextSize(15);top.addView(voiceCall);
+        Button videoCall=button("▣");videoCall.setTextSize(15);top.addView(videoCall);
+        voiceCall.setOnClickListener(v->startOutgoingCall(peer,false));
+        videoCall.setOnClickListener(v->startOutgoingCall(peer,true));
         TextView hint=text("@"+(contact==null?"":contact.optString("nick","")),12,MUTED,false);root.addView(hint,match());
         ScrollView scroll=new ScrollView(this);LinearLayout.LayoutParams sc= new LinearLayout.LayoutParams(-1,0,1);sc.topMargin=dp(12);root.addView(scroll,sc);
         chatMessages=new LinearLayout(this);chatMessages.setOrientation(LinearLayout.VERTICAL);scroll.addView(chatMessages);
@@ -452,7 +458,72 @@ public class MainActivity extends Activity {
     private void startPolling(){
         handler.removeCallbacks(pollTask);if(!polling)return;handler.postDelayed(pollTask,3500);
     }
-    private final Runnable pollTask=new Runnable(){public void run(){if(!polling)return;if(chatOpen)loadChat(false);else refreshContacts(false);handler.postDelayed(this,3500);}};
+    private final Runnable pollTask=new Runnable(){public void run(){if(!polling)return;if(chatOpen)loadChat(false);else refreshContacts(false);checkIncomingCall();handler.postDelayed(this,3500);}};
+    private void startOutgoingCall(int peer,boolean video){
+        if(peer<=0||token.isEmpty())return;
+        toast(video?"Запускаем видеозвонок…":"Запускаем звонок…");
+        io.execute(()->{
+            try{
+                JSONObject body=new JSONObject();body.put("to",peer);
+                JSONObject result=api.post("/api/calls/start",body,token);
+                String callId=result.getString("call_id");
+                JSONObject contact=findContact(peer);
+                String peerName=contact==null?"Собеседник":contact.optString("name","Собеседник");
+                runOnUiThread(()->{
+                    Intent intent=new Intent(this,CallActivity.class);
+                    intent.putExtra(CallActivity.EXTRA_TOKEN,token);
+                    intent.putExtra(CallActivity.EXTRA_CALL_ID,callId);
+                    intent.putExtra(CallActivity.EXTRA_PEER_NAME,peerName);
+                    intent.putExtra(CallActivity.EXTRA_IS_CALLER,true);
+                    intent.putExtra(CallActivity.EXTRA_START_VIDEO,video);
+                    startActivity(intent);
+                });
+            }catch(Exception e){runOnUiThread(()->toast("Не удалось начать звонок: "+message(e)));}
+        });
+    }
+
+    private void checkIncomingCall(){
+        if(checkingIncomingCall||token.isEmpty())return;
+        checkingIncomingCall=true;
+        io.execute(()->{
+            try{
+                JSONObject result=api.get("/api/calls/incoming",token);
+                JSONObject call=result.optJSONObject("call");
+                if(call==null){
+                    shownIncomingCallId="";
+                }else{
+                    String id=call.optString("call_id","");
+                    if(!id.isEmpty()&&!id.equals(shownIncomingCallId)){
+                        shownIncomingCallId=id;
+                        String from=call.optString("from_name","Собеседник");
+                        String nick=call.optString("from_nick","");
+                        int fromId=call.optInt("from_id",-1);
+                        runOnUiThread(()->showIncomingCall(id,from,nick,fromId));
+                    }
+                }
+            }catch(Exception ignored){}
+            finally{checkingIncomingCall=false;}
+        });
+    }
+
+    private void showIncomingCall(String callId,String from,String fromNick,int fromId){
+        if(isFinishing()||isDestroyed())return;
+        String message=from+(fromNick.isEmpty()?"":"  (@"+fromNick+")")+" звонит вам.";
+        new AlertDialog.Builder(this).setTitle("Входящий звонок").setMessage(message)
+            .setNegativeButton("Отклонить",(dialog,which)->{
+                io.execute(()->{try{JSONObject b=new JSONObject();b.put("call_id",callId);api.post("/api/calls/decline",b,token);}catch(Exception ignored){}});
+            })
+            .setPositiveButton("Ответить",(dialog,which)->{
+                Intent intent=new Intent(this,CallActivity.class);
+                intent.putExtra(CallActivity.EXTRA_TOKEN,token);
+                intent.putExtra(CallActivity.EXTRA_CALL_ID,callId);
+                intent.putExtra(CallActivity.EXTRA_PEER_NAME,from);
+                intent.putExtra(CallActivity.EXTRA_IS_CALLER,false);
+                intent.putExtra(CallActivity.EXTRA_START_VIDEO,false);
+                startActivity(intent);
+            }).setOnCancelListener(dialog->{}).show();
+    }
+
     private void logout(){
         polling=false;handler.removeCallbacks(pollTask);io.execute(()->{try{api.post("/api/logout",new JSONObject(),token);}catch(Exception ignored){}
             token="";getSharedPreferences("dnet",MODE_PRIVATE).edit().remove("token").apply();runOnUiThread(this::showAuth);});
