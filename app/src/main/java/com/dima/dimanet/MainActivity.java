@@ -52,6 +52,8 @@ public class MainActivity extends Activity {
     private boolean recordingVoice=false;
     private TextView status, headerTitle;
     private boolean showingRegister=false, chatOpen=false, polling=false;
+    private String lastRenderedMessages="";
+    private int lastRenderedPeer=-1;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -174,7 +176,7 @@ public class MainActivity extends Activity {
     }
 
     private void openChat(int peer){
-        activePeer=peer;chatOpen=true;baseRoot();
+        activePeer=peer;chatOpen=true;lastRenderedPeer=-1;lastRenderedMessages="";baseRoot();
         JSONObject contact=findContact(peer);String name=contact==null?"Чат":contact.optString("name","Чат");
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);root.addView(top,match());
         TextView back=text("‹  Чаты",16,ACCENT,true);top.addView(back);back.setOnClickListener(v->showHome());
@@ -194,9 +196,14 @@ public class MainActivity extends Activity {
     private void loadChat(boolean report){
         if(activePeer<0)return;int peer=activePeer;
         io.execute(()->{try{JSONObject d=api.get("/api/messages?with="+peer,token);JSONArray parsed=d.optJSONArray("messages");final JSONArray msgs=parsed==null?new JSONArray():parsed;store.saveMessages(nick,peer,msgs);
-                runOnUiThread(()->{if(chatOpen&&activePeer==peer)renderMessages(msgs);});}
-            catch(Exception e){JSONArray cached=store.getMessages(nick,peer);runOnUiThread(()->{if(chatOpen&&activePeer==peer){renderMessages(cached);if(report)toast("Показана сохранённая переписка: нет интернета.");}});}});
+                runOnUiThread(()->{if(chatOpen&&activePeer==peer)renderMessagesIfChanged(msgs,peer);});}
+            catch(Exception e){JSONArray cached=store.getMessages(nick,peer);runOnUiThread(()->{if(chatOpen&&activePeer==peer){renderMessagesIfChanged(cached,peer);if(report)toast("Показана сохранённая переписка: нет интернета.");}});}});
     }
+    private void renderMessagesIfChanged(JSONArray msgs,int peer){
+        String key=msgs.toString();if(lastRenderedPeer==peer&&lastRenderedMessages.equals(key))return;
+        lastRenderedPeer=peer;lastRenderedMessages=key;renderMessages(msgs);
+    }
+
     private void renderMessages(JSONArray msgs){
         if(chatMessages==null)return;chatMessages.removeAllViews();
         if(msgs.length()==0){TextView empty=text("Пока нет сообщений",14,MUTED,false);empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(35),0,dp(35));chatMessages.addView(empty);return;}
@@ -228,7 +235,7 @@ public class MainActivity extends Activity {
             }else if(kind.equals("audio")){
                 Button play=button("▶  Голосовое сообщение");play.setTextSize(13);bubble.addView(play);
                 play.setOnClickListener(v->playVoiceMessage(m,play));
-                bubble.addView(text(filename,11,MUTED,false));
+                bubble.addView(text("Нажми, чтобы прослушать",11,MUTED,false));
             }else if(kind.equals("file")){
                 bubble.addView(text("📎  "+filename,14,WHITE,true));
                 TextView download=text("Скачать файл  ↓",12,0xFFB9C8FF,true);bubble.addView(download);
@@ -241,7 +248,7 @@ public class MainActivity extends Activity {
             if(mine){
                 TextView actions=text("⋮  Действия",11,0xFFB9C8FF,true);actions.setGravity(Gravity.RIGHT);
                 LinearLayout.LayoutParams actionParams=match();actionParams.bottomMargin=dp(8);chatMessages.addView(actions,actionParams);
-                actions.setOnClickListener(v->showMessageActions(m));bubble.setOnLongClickListener(v->{showMessageActions(m);return true;});
+                actions.setOnClickListener(v->showMessageActions(m,actions));bubble.setOnLongClickListener(v->{showMessageActions(m,bubble);return true;});
             }
         }
     }
@@ -266,8 +273,8 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void showMessageActions(JSONObject message){
-        PopupMenu menu=new PopupMenu(this,chatMessages);
+    private void showMessageActions(JSONObject message,View anchor){
+        PopupMenu menu=new PopupMenu(this,anchor);
         if("text".equals(message.optString("kind")))menu.getMenu().add("Изменить");
         menu.getMenu().add("Удалить у себя");menu.getMenu().add("Удалить у всех");
         menu.setOnMenuItemClickListener(item->{
