@@ -12,6 +12,33 @@ public class ApiClient {
     public void setBase(String value){base=value==null?"":value.trim().replaceAll("/+$","");}
     public JSONObject get(String path,String token)throws Exception{return request("GET",path,null,token);}
     public JSONObject post(String path,JSONObject body,String token)throws Exception{return request("POST",path,body,token);}
+
+    public JSONObject uploadFile(java.io.File file,int peer,boolean voice,String token)throws Exception{
+        String boundary="----DimaNet"+java.util.UUID.randomUUID().toString().replace("-","");
+        HttpURLConnection c=(HttpURLConnection)new URL(base+"/api/upload").openConnection();
+        c.setRequestMethod("POST");c.setConnectTimeout(15000);c.setReadTimeout(120000);
+        c.setDoOutput(true);c.setRequestProperty("Authorization","Bearer "+token);
+        c.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
+        try(OutputStream out=c.getOutputStream();FileInputStream in=new FileInputStream(file)){
+            writePart(out,boundary,"to",String.valueOf(peer));
+            if(voice)writePart(out,boundary,"voice_message","1");
+            String filename=file.getName().replace("\\","_").replace("\"","_");
+            out.write(("--"+boundary+"\\r\\nContent-Disposition: form-data; name=\\"file\\"; filename=\\""+filename+"\\"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n").getBytes(StandardCharsets.UTF_8));
+            byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+            out.write(("\\r\\n--"+boundary+"--\\r\\n").getBytes(StandardCharsets.UTF_8));out.flush();
+        }
+        int code=c.getResponseCode();InputStream stream=code>=200&&code<300?c.getInputStream():c.getErrorStream();
+        String response;try(InputStream in=stream;ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);response=out.toString("UTF-8");
+        }finally{c.disconnect();}
+        JSONObject result=new JSONObject(response);
+        if(code<200||code>=300||!result.optBoolean("success",false))throw new IOException(result.optString("error","Ошибка загрузки ("+code+")"));
+        return result;
+    }
+    private void writePart(OutputStream out,String boundary,String name,String value)throws IOException{
+        out.write(("--"+boundary+"\\r\\nContent-Disposition: form-data; name=\\""+name+"\\"\\r\\n\\r\\n"+value+"\\r\\n").getBytes(StandardCharsets.UTF_8));
+    }
+
     private JSONObject request(String method,String path,JSONObject body,String token)throws Exception{
         if(base.isEmpty())throw new IOException("Не указан адрес сервера.");
         HttpURLConnection c=(HttpURLConnection)new URL(base+path).openConnection();
