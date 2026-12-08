@@ -6,6 +6,12 @@ import android.os.Environment;
 import android.content.Intent;
 import android.net.Uri;
 import android.media.MediaRecorder;
+import android.media.MediaPlayer;
+import android.graphics.BitmapFactory;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
+import android.app.AlertDialog;
+import android.widget.PopupMenu;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import java.io.File;
@@ -41,6 +47,7 @@ public class MainActivity extends Activity {
     private EditText serverField,nickField,passField,nameField,addField,messageField;
     private LinearLayout searchResults;
     private MediaRecorder voiceRecorder;
+    private MediaPlayer audioPlayer;
     private File voiceFile;
     private boolean recordingVoice=false;
     private TextView status, headerTitle;
@@ -193,17 +200,104 @@ public class MainActivity extends Activity {
     private void renderMessages(JSONArray msgs){
         if(chatMessages==null)return;chatMessages.removeAllViews();
         if(msgs.length()==0){TextView empty=text("Пока нет сообщений",14,MUTED,false);empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(35),0,dp(35));chatMessages.addView(empty);return;}
-        for(int i=0;i<msgs.length();i++){JSONObject m=msgs.optJSONObject(i);if(m==null)continue;
-            boolean mine=m.optBoolean("mine");LinearLayout line=new LinearLayout(this);line.setGravity(mine?Gravity.RIGHT:Gravity.LEFT);
-            LinearLayout.LayoutParams lp=match();lp.bottomMargin=dp(7);chatMessages.addView(line,lp);
-            String kind=m.optString("kind","text");
-            String fileName=m.optString("name","Файл");
-            String shown=kind.equals("audio")?"🎧 Голосовое сообщение · "+fileName:kind.equals("file")?"📎 "+fileName:m.optString("text",fileName);
-            TextView bubble=text(shown,14,WHITE,false);bubble.setPadding(dp(12),dp(9),dp(12),dp(9));bubble.setMaxWidth(getResources().getDisplayMetrics().widthPixels*3/4);bubble.setBackgroundColor(mine?0xFF354A8C:PANEL);line.addView(bubble);
-            if(kind.equals("audio")||kind.equals("file"))bubble.setOnClickListener(v->downloadMessage(m));
-            TextView time=text(m.optString("time",""),10,MUTED,false);LinearLayout.LayoutParams tp=match();chatMessages.addView(time,tp);
+        for(int i=0;i<msgs.length();i++){
+            JSONObject m=msgs.optJSONObject(i);if(m==null)continue;
+            boolean mine=m.optBoolean("mine");String kind=m.optString("kind","text");
+            LinearLayout line=new LinearLayout(this);line.setGravity(mine?Gravity.RIGHT:Gravity.LEFT);
+            LinearLayout.LayoutParams lp=match();lp.bottomMargin=dp(3);chatMessages.addView(line,lp);
+            LinearLayout bubble=new LinearLayout(this);bubble.setOrientation(LinearLayout.VERTICAL);
+            bubble.setPadding(dp(12),dp(9),dp(12),dp(7));bubble.setBackgroundColor(mine?0xFF354A8C:PANEL);
+            bubble.setMinimumWidth(dp(110));bubble.setMaxWidth(getResources().getDisplayMetrics().widthPixels*3/4);line.addView(bubble);
+            String filename=m.optString("name","Файл");
+            if(kind.equals("image")||kind.equals("gif")){
+                TextView label=text("▧  "+filename,12,MUTED,false);bubble.addView(label);
+                ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,dp(190));imageParams.topMargin=dp(5);bubble.addView(image,imageParams);
+                image.setOnClickListener(v->downloadMessage(m));
+                String mediaUrl=m.optString("url","");
+                io.execute(()->{
+                    File cached=new File(getCacheDir(),"media_"+m.optInt("id")+".img");
+                    try{
+                        if(!cached.exists())api.downloadMedia(mediaUrl,cached,token);
+                        android.graphics.Bitmap bitmap=BitmapFactory.decodeFile(cached.getAbsolutePath());
+                        runOnUiThread(()->{if(bitmap!=null)image.setImageBitmap(bitmap);else label.setText("Не удалось открыть изображение");});
+                    }catch(Exception e){runOnUiThread(()->label.setText("Ошибка загрузки изображения"));}
+                });
+                TextView download=text("Скачать изображение ↓",12,0xFFB9C8FF,true);bubble.addView(download);download.setOnClickListener(v->downloadMessage(m));
+                if(!m.optString("text","").isEmpty())bubble.addView(text(m.optString("text"),14,WHITE,false));
+            }else if(kind.equals("audio")){
+                Button play=button("▶  Голосовое сообщение");play.setTextSize(13);bubble.addView(play);
+                play.setOnClickListener(v->playVoiceMessage(m,play));
+                bubble.addView(text(filename,11,MUTED,false));
+            }else if(kind.equals("file")){
+                bubble.addView(text("📎  "+filename,14,WHITE,true));
+                TextView download=text("Скачать файл  ↓",12,0xFFB9C8FF,true);bubble.addView(download);
+                download.setOnClickListener(v->downloadMessage(m));bubble.setOnClickListener(v->downloadMessage(m));
+            }else{
+                bubble.addView(text(m.optString("text",""),14,WHITE,false));
+            }
+            TextView time=text(m.optString("time",""),10,MUTED,false);
+            LinearLayout.LayoutParams timeParams=match();timeParams.topMargin=dp(3);chatMessages.addView(time,timeParams);
+            if(mine){
+                TextView actions=text("⋮  Действия",11,0xFFB9C8FF,true);actions.setGravity(Gravity.RIGHT);
+                LinearLayout.LayoutParams actionParams=match();actionParams.bottomMargin=dp(8);chatMessages.addView(actions,actionParams);
+                actions.setOnClickListener(v->showMessageActions(m));bubble.setOnLongClickListener(v->{showMessageActions(m);return true;});
+            }
         }
     }
+
+    private void playVoiceMessage(JSONObject message,Button button){
+        if(audioPlayer!=null){try{audioPlayer.stop();audioPlayer.release();}catch(Exception ignored){}audioPlayer=null;}
+        button.setEnabled(false);button.setText("Загрузка аудио…");
+        io.execute(()->{
+            File audio=new File(getCacheDir(),"voice_play_"+message.optInt("id")+".audio");
+            try{
+                if(!audio.exists())api.downloadMedia(message.optString("url",""),audio,token);
+                runOnUiThread(()->{
+                    try{
+                        audioPlayer=new MediaPlayer();audioPlayer.setDataSource(audio.getAbsolutePath());
+                        audioPlayer.setOnPreparedListener(player->{button.setEnabled(true);button.setText("Ⅱ  Воспроизводится");player.start();});
+                        audioPlayer.setOnCompletionListener(player->button.setText("▶  Голосовое сообщение"));
+                        audioPlayer.setOnErrorListener((player,what,extra)->{button.setEnabled(true);button.setText("Ошибка воспроизведения");return true;});
+                        audioPlayer.prepareAsync();
+                    }catch(Exception e){button.setEnabled(true);button.setText("Ошибка воспроизведения");toast(message(e));}
+                });
+            }catch(Exception e){runOnUiThread(()->{button.setEnabled(true);button.setText("Не удалось загрузить аудио");toast(message(e));});}
+        });
+    }
+
+    private void showMessageActions(JSONObject message){
+        PopupMenu menu=new PopupMenu(this,chatMessages);
+        if("text".equals(message.optString("kind")))menu.getMenu().add("Изменить");
+        menu.getMenu().add("Удалить у себя");menu.getMenu().add("Удалить у всех");
+        menu.setOnMenuItemClickListener(item->{
+            String action=item.getTitle().toString();
+            if(action.equals("Изменить"))editMessage(message);
+            else if(action.equals("Удалить у себя"))deleteMessage(message,"me");
+            else if(action.equals("Удалить у всех"))deleteMessage(message,"all");
+            return true;
+        });menu.show();
+    }
+
+    private void editMessage(JSONObject message){
+        EditText input=new EditText(this);input.setText(message.optString("text",""));input.setTextColor(WHITE);input.setHintTextColor(MUTED);
+        new AlertDialog.Builder(this).setTitle("Изменить сообщение").setView(input)
+            .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(dialog,which)->{
+                String value=input.getText().toString().trim();if(value.isEmpty())return;
+                io.execute(()->{try{JSONObject body=new JSONObject();body.put("text",value);api.patch("/api/messages/"+message.optInt("id"),body,token);loadChat(false);}
+                    catch(Exception e){runOnUiThread(()->toast("Не удалось изменить: "+message(e)));}});
+            }).show();
+    }
+
+    private void deleteMessage(JSONObject message,String mode){
+        new AlertDialog.Builder(this).setTitle("Удалить сообщение?")
+            .setMessage(mode.equals("all")?"Сообщение будет удалено у всех участников.":"Сообщение исчезнет только у тебя.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,which)->{
+                io.execute(()->{try{api.delete("/api/messages/"+message.optInt("id")+"?mode="+mode,token);loadChat(false);}
+                    catch(Exception e){runOnUiThread(()->toast("Не удалось удалить: "+message(e)));}});
+            }).show();
+    }
+
     private void sendMessage(){
         String value=messageField.getText().toString().trim();if(value.isEmpty()||activePeer<0)return;int peer=activePeer;messageField.setText("");
         io.execute(()->{try{JSONObject b=new JSONObject();b.put("to",peer);b.put("text",value);api.post("/api/messages",b,token);loadChat(false);}
@@ -287,8 +381,10 @@ public class MainActivity extends Activity {
         if(requestCode==4101&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
             Uri uri=data.getData();io.execute(()->{
                 File temp=null;try{
-                    String name="attachment_"+System.currentTimeMillis();
-                    temp=new File(getCacheDir(),name);
+                    String originalName=getDisplayName(uri);
+                    if(originalName==null||originalName.trim().isEmpty())originalName="attachment_"+System.currentTimeMillis();
+                    originalName=originalName.replace("/","_").replace("\\","_");
+                    temp=new File(getCacheDir(),"upload_"+System.currentTimeMillis()+"_"+originalName);
                     try(InputStream in=getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)){
                         byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
                     }
@@ -298,6 +394,14 @@ public class MainActivity extends Activity {
             });
         }
     }
+    private String getDisplayName(Uri uri){
+        Cursor cursor=null;
+        try{cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null);
+            if(cursor!=null&&cursor.moveToFirst())return cursor.getString(0);
+        }catch(Exception ignored){}finally{if(cursor!=null)cursor.close();}
+        return null;
+    }
+
     private void toggleVoiceRecording(Button button){
         if(recordingVoice){stopVoiceRecording(button);return;}
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
@@ -330,5 +434,9 @@ public class MainActivity extends Activity {
     private void hideKeyboard(){try{((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(root.getWindowToken(),0);}catch(Exception ignored){}}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     private String message(Exception e){String s=e.getMessage();return s==null?"Ошибка подключения":s;}
-    @Override protected void onDestroy(){polling=false;handler.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){
+        polling=false;handler.removeCallbacksAndMessages(null);io.shutdownNow();
+        if(audioPlayer!=null){try{audioPlayer.release();}catch(Exception ignored){}audioPlayer=null;}
+        releaseRecorder();super.onDestroy();
+    }
 }
