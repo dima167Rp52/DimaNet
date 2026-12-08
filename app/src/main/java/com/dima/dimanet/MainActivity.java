@@ -48,7 +48,9 @@ public class MainActivity extends Activity {
     private LinearLayout searchResults;
     private MediaRecorder voiceRecorder;
     private MediaPlayer audioPlayer;
-    private File voiceFile;\n    private static final int PICK_FILE=4101, PICK_GALLERY=4103, TAKE_PHOTO=4104;
+    private File voiceFile;
+    private Uri cameraPhotoUri;
+    private static final int PICK_FILE=4101, PICK_GALLERY=4103, TAKE_PHOTO=4104;
     private boolean recordingVoice=false;
     private TextView status, headerTitle;
     private boolean showingRegister=false, chatOpen=false, polling=false;
