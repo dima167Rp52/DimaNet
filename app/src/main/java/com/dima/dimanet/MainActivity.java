@@ -205,21 +205,48 @@ public class MainActivity extends Activity {
     }
 
     private void renderMessages(JSONArray msgs){
-        if(chatMessages==null)return;chatMessages.removeAllViews();
-        if(msgs.length()==0){TextView empty=text("Пока нет сообщений",14,MUTED,false);empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(35),0,dp(35));chatMessages.addView(empty);return;}
+        if(chatMessages==null)return;
+        chatMessages.removeAllViews();
+        if(msgs.length()==0){
+            TextView empty=text("Пока нет сообщений",14,MUTED,false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0,dp(35),0,dp(35));
+            chatMessages.addView(empty,match());
+            return;
+        }
         for(int i=0;i<msgs.length();i++){
-            JSONObject m=msgs.optJSONObject(i);if(m==null)continue;
-            boolean mine=m.optBoolean("mine");String kind=m.optString("kind","text");
-            LinearLayout line=new LinearLayout(this);line.setGravity(mine?Gravity.RIGHT:Gravity.LEFT);
-            LinearLayout.LayoutParams lp=match();lp.bottomMargin=dp(3);chatMessages.addView(line,lp);
-            LinearLayout bubble=new LinearLayout(this);bubble.setOrientation(LinearLayout.VERTICAL);
-            bubble.setPadding(dp(12),dp(9),dp(12),dp(7));bubble.setBackgroundColor(mine?0xFF354A8C:PANEL);
-            bubble.setMinimumWidth(dp(110));line.addView(bubble);
+            JSONObject m=msgs.optJSONObject(i);
+            if(m==null)continue;
+            boolean mine=m.optBoolean("mine");
+            String kind=m.optString("kind","text");
+
+            LinearLayout line=new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setGravity(mine?Gravity.RIGHT:Gravity.LEFT);
+            LinearLayout.LayoutParams lineParams=match();
+            lineParams.bottomMargin=dp(7);
+            chatMessages.addView(line,lineParams);
+
+            LinearLayout column=new LinearLayout(this);
+            column.setOrientation(LinearLayout.VERTICAL);
+            column.setGravity(mine?Gravity.RIGHT:Gravity.LEFT);
+            line.addView(column,new LinearLayout.LayoutParams(-2,-2));
+
+            LinearLayout bubble=new LinearLayout(this);
+            bubble.setOrientation(LinearLayout.VERTICAL);
+            bubble.setPadding(dp(12),dp(9),dp(12),dp(7));
+            bubble.setBackgroundColor(mine?0xFF354A8C:PANEL);
+            bubble.setMinimumWidth(dp(110));
+            column.addView(bubble,new LinearLayout.LayoutParams(-2,-2));
+
             String filename=m.optString("name","Файл");
             if(kind.equals("image")||kind.equals("gif")){
-                TextView label=text("▧  "+filename,12,MUTED,false);bubble.addView(label);
-                ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(dp(230),dp(190));imageParams.topMargin=dp(5);bubble.addView(image,imageParams);
+                TextView label=text("▧  "+filename,12,MUTED,false);
+                bubble.addView(label);
+                ImageView image=new ImageView(this);
+                image.setAdjustViewBounds(true);
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                bubble.addView(image,new LinearLayout.LayoutParams(dp(230),dp(190)));
                 image.setOnClickListener(v->downloadMessage(m));
                 String mediaUrl=m.optString("url","");
                 io.execute(()->{
@@ -230,47 +257,157 @@ public class MainActivity extends Activity {
                         runOnUiThread(()->{if(bitmap!=null)image.setImageBitmap(bitmap);else label.setText("Не удалось открыть изображение");});
                     }catch(Exception e){runOnUiThread(()->label.setText("Ошибка загрузки изображения"));}
                 });
-                TextView download=text("Скачать изображение ↓",12,0xFFB9C8FF,true);bubble.addView(download);download.setOnClickListener(v->downloadMessage(m));
+                TextView download=text("Скачать изображение ↓",12,0xFFB9C8FF,true);
+                bubble.addView(download);
+                download.setOnClickListener(v->downloadMessage(m));
                 if(!m.optString("text","").isEmpty())bubble.addView(text(m.optString("text"),14,WHITE,false));
             }else if(kind.equals("audio")){
-                Button play=button("▶  Голосовое сообщение");play.setTextSize(13);bubble.addView(play);
-                play.setOnClickListener(v->playVoiceMessage(m,play));
-                bubble.addView(text("Нажми, чтобы прослушать",11,MUTED,false));
+                addVoicePlayer(bubble,m);
             }else if(kind.equals("file")){
                 bubble.addView(text("📎  "+filename,14,WHITE,true));
-                TextView download=text("Скачать файл  ↓",12,0xFFB9C8FF,true);bubble.addView(download);
-                download.setOnClickListener(v->downloadMessage(m));bubble.setOnClickListener(v->downloadMessage(m));
+                TextView download=text("Скачать: "+filename,12,0xFFB9C8FF,true);
+                bubble.addView(download);
+                download.setOnClickListener(v->downloadMessage(m));
             }else{
-                bubble.addView(text(m.optString("text",""),14,WHITE,false));
+                TextView content=text(m.optString("text",""),14,WHITE,false);
+                content.setMaxWidth(dp(280));
+                bubble.addView(content);
             }
+
             TextView time=text(m.optString("time",""),10,MUTED,false);
-            LinearLayout.LayoutParams timeParams=match();timeParams.topMargin=dp(3);chatMessages.addView(time,timeParams);
+            time.setGravity(mine?Gravity.RIGHT:Gravity.LEFT);
+            LinearLayout.LayoutParams timeParams=match();
+            timeParams.topMargin=dp(5);
+            bubble.addView(time,timeParams);
+
             if(mine){
-                TextView actions=text("⋮  Действия",11,0xFFB9C8FF,true);actions.setGravity(Gravity.RIGHT);
-                LinearLayout.LayoutParams actionParams=match();actionParams.bottomMargin=dp(8);chatMessages.addView(actions,actionParams);
-                actions.setOnClickListener(v->showMessageActions(m,actions));bubble.setOnLongClickListener(v->{showMessageActions(m,bubble);return true;});
+                TextView actions=text("⋮  Действия",11,0xFFB9C8FF,true);
+                actions.setGravity(Gravity.RIGHT);
+                LinearLayout.LayoutParams actionParams=match();
+                actionParams.topMargin=dp(3);
+                column.addView(actions,actionParams);
+                actions.setOnClickListener(v->showMessageActions(m,actions));
+                bubble.setOnLongClickListener(v->{showMessageActions(m,bubble);return true;});
             }
         }
     }
 
-    private void playVoiceMessage(JSONObject message,Button button){
-        if(audioPlayer!=null){try{audioPlayer.stop();audioPlayer.release();}catch(Exception ignored){}audioPlayer=null;}
-        button.setEnabled(false);button.setText("Загрузка аудио…");
-        io.execute(()->{
-            File audio=new File(getCacheDir(),"voice_play_"+message.optInt("id")+".audio");
-            try{
-                if(!audio.exists())api.downloadMedia(message.optString("url",""),audio,token);
-                runOnUiThread(()->{
-                    try{
-                        audioPlayer=new MediaPlayer();audioPlayer.setDataSource(audio.getAbsolutePath());
-                        audioPlayer.setOnPreparedListener(player->{button.setEnabled(true);button.setText("Ⅱ  Воспроизводится");player.start();});
-                        audioPlayer.setOnCompletionListener(player->button.setText("▶  Голосовое сообщение"));
-                        audioPlayer.setOnErrorListener((player,what,extra)->{button.setEnabled(true);button.setText("Ошибка воспроизведения");return true;});
-                        audioPlayer.prepareAsync();
-                    }catch(Exception e){button.setEnabled(true);button.setText("Ошибка воспроизведения");toast(message(e));}
-                });
-            }catch(Exception e){runOnUiThread(()->{button.setEnabled(true);button.setText("Не удалось загрузить аудио");toast(message(e));});}
+    private void addVoicePlayer(LinearLayout bubble,JSONObject message){
+        LinearLayout playerRow=new LinearLayout(this);
+        playerRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(dp(250),-2);
+        bubble.addView(playerRow,rowParams);
+
+        TextView play=text("▶",18,Color.WHITE,true);
+        play.setGravity(Gravity.CENTER);
+        play.setBackgroundColor(0xFF239B61);
+        LinearLayout.LayoutParams playParams=new LinearLayout.LayoutParams(dp(42),dp(42));
+        playParams.rightMargin=dp(10);
+        playerRow.addView(play,playParams);
+
+        LinearLayout content=new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        playerRow.addView(content,new LinearLayout.LayoutParams(0,-2,1));
+
+        VoiceWaveView wave=new VoiceWaveView();
+        content.addView(wave,new LinearLayout.LayoutParams(-1,dp(34)));
+
+        LinearLayout meta=new LinearLayout(this);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        content.addView(meta,new LinearLayout.LayoutParams(-1,-2));
+        meta.addView(text("Голосовое сообщение",10,MUTED,false),new LinearLayout.LayoutParams(0,-2,1));
+        TextView clock=text("0:00",10,MUTED,false);
+        meta.addView(clock);
+
+        File audio=new File(getCacheDir(),"voice_play_"+message.optInt("id")+".audio");
+        play.setOnClickListener(v->{
+            if(audioPlayer!=null&&audioPlayer.isPlaying()){
+                audioPlayer.pause();
+                play.setText("▶");
+                return;
+            }
+            if(audioPlayer!=null&&audioPlayer.isPlaying()==false&&audioPlayer.getDuration()>0&&audioPlayer.getCurrentPosition()<audioPlayer.getDuration()){
+                audioPlayer.start();
+                play.setText("Ⅱ");
+                updateVoiceProgress(audioPlayer,wave,clock,play);
+                return;
+            }
+            play.setEnabled(false);
+            play.setText("…");
+            io.execute(()->{
+                try{
+                    if(!audio.exists())api.downloadMedia(message.optString("url",""),audio,token);
+                    runOnUiThread(()->{
+                        try{
+                            if(audioPlayer!=null){audioPlayer.release();audioPlayer=null;}
+                            audioPlayer=new MediaPlayer();
+                            audioPlayer.setDataSource(audio.getAbsolutePath());
+                            audioPlayer.setOnPreparedListener(mp->{
+                                play.setEnabled(true);play.setText("Ⅱ");mp.start();
+                                updateVoiceProgress(mp,wave,clock,play);
+                            });
+                            audioPlayer.setOnCompletionListener(mp->{
+                                play.setText("▶");wave.setProgress(0);
+                                clock.setText(formatAudioTime(mp.getDuration()));
+                            });
+                            audioPlayer.setOnErrorListener((mp,what,extra)->{
+                                play.setEnabled(true);play.setText("▶");toast("Не удалось воспроизвести голосовое сообщение");return true;
+                            });
+                            audioPlayer.prepareAsync();
+                        }catch(Exception e){play.setEnabled(true);play.setText("▶");toast(message(e));}
+                    });
+                }catch(Exception e){runOnUiThread(()->{play.setEnabled(true);play.setText("▶");toast("Не удалось загрузить аудио: "+message(e));});}
+            });
         });
+        wave.setOnSeek(progress->{
+            if(audioPlayer!=null&&audioPlayer.getDuration()>0){
+                audioPlayer.seekTo((int)(audioPlayer.getDuration()*progress));
+                wave.setProgress(progress);
+            }
+        });
+    }
+
+    private void updateVoiceProgress(MediaPlayer player,VoiceWaveView wave,TextView clock,TextView play){
+        if(player==null)return;
+        int duration=player.getDuration(),current=player.getCurrentPosition();
+        wave.setProgress(duration>0?(float)current/duration:0);
+        clock.setText(player.isPlaying()?formatAudioTime(current)+" / "+formatAudioTime(duration):formatAudioTime(duration));
+        if(player.isPlaying())handler.postDelayed(()->{
+            if(audioPlayer==player&&player.isPlaying())updateVoiceProgress(player,wave,clock,play);
+        },150);
+        else play.setText("▶");
+    }
+
+    private String formatAudioTime(int milliseconds){
+        int seconds=Math.max(0,milliseconds/1000);
+        return (seconds/60)+":"+String.format(java.util.Locale.US,"%02d",seconds%60);
+    }
+
+    private class VoiceWaveView extends View{
+        private final android.graphics.Paint paint=new android.graphics.Paint(3);
+        private float progress=0;
+        private java.util.function.Consumer<Float> seek;
+        VoiceWaveView(){super(MainActivity.this);setFocusable(true);}
+        void setProgress(float value){progress=Math.max(0,Math.min(1,value));invalidate();}
+        void setOnSeek(java.util.function.Consumer<Float> callback){seek=callback;}
+        @Override protected void onDraw(android.graphics.Canvas canvas){
+            super.onDraw(canvas);
+            int count=34;float gap=dp(2),barWidth=Math.max(dp(2),(getWidth()-gap*(count-1))/count);
+            for(int i=0;i<count;i++){
+                float height=dp(5+(i*19+7+i*i)%19);
+                float left=i*(barWidth+gap),top=(getHeight()-height)/2f;
+                paint.setColor((i+1f)/count<=progress?0xFF239B61:0xFFA9CDB7);
+                canvas.drawRoundRect(left,top,left+barWidth,top+height,dp(3),dp(3),paint);
+            }
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent event){
+            if(event.getAction()==android.view.MotionEvent.ACTION_UP){
+                float value=Math.max(0,Math.min(1,event.getX()/Math.max(1,getWidth())));
+                if(seek!=null)seek.accept(value);
+                return true;
+            }
+            return true;
+        }
     }
 
     private void showMessageActions(JSONObject message,View anchor){
