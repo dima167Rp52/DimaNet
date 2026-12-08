@@ -12,6 +12,20 @@ public class ApiClient {
     public void setBase(String value){base=value==null?"":value.trim().replaceAll("/+$","");}
     public JSONObject get(String path,String token)throws Exception{return request("GET",path,null,token);}
     public JSONObject post(String path,JSONObject body,String token)throws Exception{return request("POST",path,body,token);}
+    public JSONObject patch(String path,JSONObject body,String token)throws Exception{return request("PATCH",path,body,token);}
+    public JSONObject delete(String path,String token)throws Exception{return request("DELETE",path,null,token);}
+    public File downloadMedia(String path,File destination,String token)throws Exception{
+        if(path==null||!path.startsWith("/uploads/"))throw new IOException("Некорректная ссылка на файл.");
+        HttpURLConnection c=(HttpURLConnection)new URL(base+path).openConnection();
+        c.setRequestMethod("GET");c.setConnectTimeout(15000);c.setReadTimeout(120000);
+        c.setRequestProperty("Authorization","Bearer "+token);
+        int code=c.getResponseCode();
+        if(code<200||code>=300){c.disconnect();throw new IOException("Не удалось загрузить файл (HTTP "+code+").");}
+        try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(destination)){
+            byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+        }finally{c.disconnect();}
+        return destination;
+    }
 
     public JSONObject uploadFile(java.io.File file,int peer,boolean voice,String token)throws Exception{
         String boundary="----DimaNet"+java.util.UUID.randomUUID().toString().replace("-","");
