@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -31,6 +32,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class CallActivity extends Activity {
+    private static final String TAG = "DimaNetCall";
+    private void rtcLog(String message){ Log.i(TAG, "callId=" + callId + " " + message); }
     public static final String EXTRA_TOKEN="token", EXTRA_CALL_ID="call_id", EXTRA_PEER_NAME="peer_name",
         EXTRA_IS_CALLER="is_caller", EXTRA_START_VIDEO="start_video";
     private static final int REQ_MIC=7201, REQ_CAMERA=7202, REQ_SCREEN=7203, REQ_CAMERA_TOGGLE=7204;
@@ -84,6 +87,7 @@ public class CallActivity extends Activity {
         audioManager=(AudioManager)getSystemService(AUDIO_SERVICE);
         oldAudioMode=audioManager.getMode();oldSpeaker=audioManager.isSpeakerphoneOn();
         audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);audioManager.setSpeakerphoneOn(true);
+        rtcLog("Audio route configured: mode=" + audioManager.getMode() + ", speaker=" + audioManager.isSpeakerphoneOn() + ", micPermission=" + (checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED));
         requestMicrophone();
     }
 
@@ -172,11 +176,13 @@ public class CallActivity extends Activity {
                 .setUsername(item.optString("username","")).setPassword(item.optString("credential","")).createIceServer());
         }
         if(servers.isEmpty())servers.add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer());
+        rtcLog("Creating PeerConnection; ICE servers=" + servers.size());
         PeerConnection.RTCConfiguration config=new PeerConnection.RTCConfiguration(servers);
         config.sdpSemantics=PeerConnection.SdpSemantics.UNIFIED_PLAN;
         peer=factory.createPeerConnection(config,new PeerConnection.Observer(){
-            @Override public void onSignalingChange(PeerConnection.SignalingState s){}
+            @Override public void onSignalingChange(PeerConnection.SignalingState s){rtcLog("Signaling state=" + s);}
             @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s){
+                rtcLog("ICE connection state=" + s);
                 main.post(()->{
                     if(s==PeerConnection.IceConnectionState.CONNECTED||s==PeerConnection.IceConnectionState.COMPLETED)setStatus("Звонок подключён");
                     else if(s==PeerConnection.IceConnectionState.CHECKING)setStatus("Соединяемся…");
@@ -185,15 +191,26 @@ public class CallActivity extends Activity {
                 });
             }
             @Override public void onIceConnectionReceivingChange(boolean b){}
-            @Override public void onIceGatheringChange(PeerConnection.IceGatheringState s){}
-            @Override public void onIceCandidate(IceCandidate c){}
+            @Override public void onIceGatheringChange(PeerConnection.IceGatheringState s){rtcLog("ICE gathering state=" + s);}
+            @Override public void onIceCandidate(IceCandidate c){rtcLog("Local ICE candidate: " + c.sdpMid + " / " + c.sdpMLineIndex);}
             @Override public void onIceCandidatesRemoved(IceCandidate[] c){}
-            @Override public void onAddStream(MediaStream s){if(!s.videoTracks.isEmpty())attachRemote(s.videoTracks.get(0));}
+            @Override public void onAddStream(MediaStream s){
+                rtcLog("Remote stream received: audioTracks=" + s.audioTracks.size() + ", videoTracks=" + s.videoTracks.size());
+                for(AudioTrack track:s.audioTracks){track.setEnabled(true);rtcLog("Remote audio track enabled via onAddStream: " + track.id());}
+                if(!s.videoTracks.isEmpty())attachRemote(s.videoTracks.get(0));
+            }
             @Override public void onRemoveStream(MediaStream s){}
             @Override public void onDataChannel(DataChannel c){}
             @Override public void onRenegotiationNeeded(){}
             @Override public void onAddTrack(RtpReceiver receiver,MediaStream[] streams){
-                if(receiver.track() instanceof VideoTrack)attachRemote((VideoTrack)receiver.track());
+                MediaStreamTrack track=receiver.track();
+                rtcLog("Remote track received: kind=" + (track==null ? "null" : track.kind()) + ", id=" + (track==null ? "null" : track.id()));
+                if(track instanceof AudioTrack){
+                    ((AudioTrack)track).setEnabled(true);
+                    rtcLog("Remote audio track explicitly enabled.");
+                }else if(track instanceof VideoTrack){
+                    attachRemote((VideoTrack)track);
+                }
             }
         });
         if(peer==null)throw new IllegalStateException("WebRTC не создал соединение.");
@@ -203,8 +220,11 @@ public class CallActivity extends Activity {
         constraints.mandatory.add(new MediaConstraints.KeyValuePair("googAutoGainControl","true"));
         audioSource=factory.createAudioSource(constraints);
         audioTrack=factory.createAudioTrack("dima_audio",audioSource);
+        audioTrack.setEnabled(true);
+        rtcLog("Local audio track created and enabled; audio source=" + (audioSource!=null) + ", sender will be added.");
         // Схема как в веб-версии: микрофон добавляется через addTrack().
         audioSender=peer.addTrack(audioTrack,java.util.Collections.singletonList("dima_audio_stream"));
+        rtcLog("Local audio track added; sender=" + (audioSender!=null));
         RtpTransceiver.RtpTransceiverInit init=new RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);
         RtpTransceiver videoTransceiver=peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,init);
         videoSender=videoTransceiver.getSender();
@@ -215,14 +235,19 @@ public class CallActivity extends Activity {
     private void createOfferAndConnect(){
         setStatus("Создаём соединение…");network.execute(()->{
             try{
+                rtcLog("Creating SDP offer.");
                 SessionDescription offer=createOffer();
                 setLocal(offer);
+                rtcLog("Local SDP set; waiting for ICE gathering.");
                 long end=System.currentTimeMillis()+15000;
                 while(System.currentTimeMillis()<end&&peer!=null&&peer.iceGatheringState()!=PeerConnection.IceGatheringState.COMPLETE)Thread.sleep(100);
                 SessionDescription local=peer.getLocalDescription();
                 JSONObject body=new JSONObject();body.put("call_id",callId);body.put("sdp",local.description);body.put("type",local.type.canonicalForm());
+                rtcLog("Sending SDP offer to server; SDP length=" + local.description.length());
                 JSONObject answer=api.post("/api/calls/offer",body,token);
+                rtcLog("Server returned SDP answer; type=" + answer.optString("type") + ", length=" + answer.optString("sdp").length());
                 setRemote(new SessionDescription(SessionDescription.Type.fromCanonicalForm(answer.getString("type")),answer.getString("sdp")));
+                rtcLog("Remote SDP successfully set.");
                 main.post(()->{if(!finished){setStatus("Ожидаем подключения…");main.postDelayed(statePoll,2500);}});
             }catch(Exception e){main.post(()->fail("Ошибка соединения: "+e.getMessage()));}
         });
