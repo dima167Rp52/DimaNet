@@ -519,42 +519,53 @@ public class MainActivity extends Activity {
         if(activePeer<0)return;
         String[] choices={"📷  Сделать фото","🖼  Выбрать из галереи","📁  Выбрать файл"};
         new AlertDialog.Builder(this).setTitle("Прикрепить").setItems(choices,(dialog,which)->{
-            if(which==0){
-                Intent camera=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
-                if(camera.resolveActivity(getPackageManager())!=null)startActivityForResult(camera,TAKE_PHOTO);
-                else toast("Камера не найдена.");
-            }else if(which==1){
+            if(which==0)openCamera();
+            else if(which==1){
                 Intent gallery=new Intent(Intent.ACTION_GET_CONTENT);
-                gallery.setType("image/*");gallery.addCategory(Intent.CATEGORY_OPENABLE);
+                gallery.setType("image/*");
+                gallery.addCategory(Intent.CATEGORY_OPENABLE);
                 startActivityForResult(Intent.createChooser(gallery,"Выбрать изображение"),PICK_GALLERY);
             }else{
                 Intent files=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                files.addCategory(Intent.CATEGORY_OPENABLE);files.setType("*/*");
+                files.addCategory(Intent.CATEGORY_OPENABLE);
+                files.setType("*/*");
                 startActivityForResult(files,PICK_FILE);
             }
         }).show();
     }
 
+    private void openCamera(){
+        try{
+            Intent camera=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            if(camera.resolveActivity(getPackageManager())==null){toast("Камера не найдена.");return;}
+            android.content.ContentValues values=new android.content.ContentValues();
+            values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,"DimaNet_"+System.currentTimeMillis()+".jpg");
+            values.put(android.provider.MediaStore.Images.Media.MIME_TYPE,"image/jpeg");
+            if(android.os.Build.VERSION.SDK_INT>=29)
+                values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,Environment.DIRECTORY_PICTURES+"/DimaNet");
+            cameraPhotoUri=getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+            if(cameraPhotoUri==null){toast("Не удалось подготовить сохранение фото.");return;}
+            camera.putExtra(android.provider.MediaStore.EXTRA_OUTPUT,cameraPhotoUri);
+            camera.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            camera.setClipData(android.content.ClipData.newRawUri("DimaNet photo",cameraPhotoUri));
+            startActivityForResult(camera,TAKE_PHOTO);
+        }catch(Exception e){
+            if(cameraPhotoUri!=null){try{getContentResolver().delete(cameraPhotoUri,null,null);}catch(Exception ignored){}cameraPhotoUri=null;}
+            toast("Не удалось открыть камеру: "+message(e));
+        }
+    }
+
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
-        if(resultCode!=RESULT_OK)return;
-        if((requestCode==PICK_FILE||requestCode==PICK_GALLERY)&&data!=null&&data.getData()!=null){
+        if(requestCode==TAKE_PHOTO){
+            Uri photoUri=cameraPhotoUri;
+            cameraPhotoUri=null;
+            if(resultCode==RESULT_OK&&photoUri!=null)uploadSelectedUri(photoUri);
+            else if(photoUri!=null){try{getContentResolver().delete(photoUri,null,null);}catch(Exception ignored){}}
+            return;
+        }
+        if(resultCode==RESULT_OK&&(requestCode==PICK_FILE||requestCode==PICK_GALLERY)&&data!=null&&data.getData()!=null){
             uploadSelectedUri(data.getData());
-        }else if(requestCode==TAKE_PHOTO&&data!=null&&data.getExtras()!=null){
-            Object value=data.getExtras().get("data");
-            if(value instanceof android.graphics.Bitmap){
-                android.graphics.Bitmap photoBitmap=(android.graphics.Bitmap)value;
-                int peer=activePeer;
-                io.execute(()->{
-                    File photo=new File(getCacheDir(),"camera_"+System.currentTimeMillis()+".jpg");
-                    try(FileOutputStream out=new FileOutputStream(photo)){
-                        photoBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,92,out);
-                        api.uploadFile(photo,peer,false,token);
-                        runOnUiThread(()->{toast("Фото отправлено");loadChat(false);});
-                    }catch(Exception e){runOnUiThread(()->toast("Не удалось отправить фото: "+message(e)));}
-                    finally{photo.delete();}
-                });
-            }else toast("Камера не вернула фотографию. Попробуй ещё раз.");
         }
     }
 
