@@ -268,7 +268,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams rp=match();rp.bottomMargin=dp(7);searchResults.addView(row,rp);
             LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
             info.addView(text(u.optString("name"),16,WHITE,true));info.addView(text("@"+u.optString("nick"),12,MUTED,false));
-            if(u.optBoolean("is_contact")){row.addView(text("Уже в контактах",12,0xFF70D69A,true));}
+            if(u.optInt("is_contact")==1){row.addView(text("Уже в контактах",12,0xFF70D69A,true));}
             else{Button add=button("Добавить");row.addView(add);String userNick=u.optString("nick");add.setOnClickListener(v->addContactByNick(userNick,add));}
         }
     }
