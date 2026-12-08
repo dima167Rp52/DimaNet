@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class CallActivity extends Activity {
     public static final String EXTRA_TOKEN="token", EXTRA_CALL_ID="call_id", EXTRA_PEER_NAME="peer_name",
         EXTRA_IS_CALLER="is_caller", EXTRA_START_VIDEO="start_video";
-    private static final int REQ_MIC=7201, REQ_CAMERA=7202, REQ_SCREEN=7203;
+    private static final int REQ_MIC=7201, REQ_CAMERA=7202, REQ_SCREEN=7203, REQ_CAMERA_TOGGLE=7204;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newSingleThreadExecutor();
     private ApiClient api;
@@ -132,8 +132,9 @@ public class CallActivity extends Activity {
                 startVideo=false;toast("Доступ к камере не предоставлен. Продолжаем голосовой звонок.");
             }
             beginCall();
-        }else if(requestCode==REQ_SCREEN+1){
-            // Разрешение на уведомления необязательно для продолжения показа экрана.
+        }else if(requestCode==REQ_CAMERA_TOGGLE){
+            if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)enableCameraInternal();
+            else toast("Доступ к камере не предоставлен.");
         }
     }
 
@@ -257,7 +258,7 @@ public class CallActivity extends Activity {
     }
     private void toggleCamera(){
         if(!cameraEnabled){
-            if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CAMERA},REQ_CAMERA);return;}
+            if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CAMERA},REQ_CAMERA_TOGGLE);return;}
             enableCameraInternal();
         }else{
             cameraEnabled=false;videoSender.setTrack(null,false);stopCameraCapture();cameraButton.setText("📷");switchButton.setEnabled(false);updateCameraState(false);
@@ -267,7 +268,7 @@ public class CallActivity extends Activity {
         if(cameraCapturer!=null){try{cameraCapturer.stopCapture();}catch(Exception ignored){}cameraCapturer.dispose();cameraCapturer=null;}
         if(cameraTexture!=null){cameraTexture.dispose();cameraTexture=null;}
         if(cameraSource!=null){cameraSource.dispose();cameraSource=null;}
-        if(cameraTrack!=null){cameraTrack.dispose();cameraTrack=null;}
+        if(cameraTrack!=null){try{cameraTrack.removeSink(localRenderer);}catch(Exception ignored){}cameraTrack.dispose();cameraTrack=null;}
     }
     private void switchCamera(){if(cameraCapturer!=null)cameraCapturer.switchCamera(null);}
 
