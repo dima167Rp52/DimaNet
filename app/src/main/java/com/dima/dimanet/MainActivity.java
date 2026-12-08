@@ -17,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
+    private static final String SERVER_URL="https://desktop-q90p2td.tail81c66d.ts.net/";
     private static final int BG=0xFF101218, PANEL=0xFF191C24, ACCENT=0xFF5C7EFF, WHITE=0xFFF2F4FA, MUTED=0xFF979EAE;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -34,7 +35,8 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         store=new LocalStore(this);
         android.content.SharedPreferences p=getSharedPreferences("dnet",MODE_PRIVATE);
-        String savedBase=p.getString("server","");
+        String savedBase=SERVER_URL;
+        p.edit().putString("server",SERVER_URL).apply();
         token=p.getString("token","");
         nick=p.getString("nick","");
         api=new ApiClient(savedBase);
@@ -68,8 +70,6 @@ public class MainActivity extends Activity {
         TextView sub=text("Мессенджер в локальной сети и через интернет",13,MUTED,false); sub.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams sp=match(); sp.topMargin=dp(6); sp.bottomMargin=dp(28); root.addView(sub,sp);
         TextView title=text("Вход в аккаунт",22,WHITE,true); root.addView(title,match());
-        serverField=field("Адрес сервера (https://...)",false);
-        serverField.setText(getSharedPreferences("dnet",MODE_PRIVATE).getString("server",""));
         nickField=field("Никнейм",false); if(!nick.isEmpty())nickField.setText(nick);
         passField=field("Пароль",true);
         nameField=field("Имя для регистрации",false); nameField.setVisibility(View.GONE);
@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams tp=match();tp.topMargin=dp(18);root.addView(toggle,tp);
         toggle.setOnClickListener(v->{showingRegister=!showingRegister;nameField.setVisibility(showingRegister?View.VISIBLE:View.GONE);title.setText(showingRegister?"Регистрация":"Вход в аккаунт");submit.setText(showingRegister?"Создать аккаунт":"Войти");toggle.setText(showingRegister?"Уже есть аккаунт? Войти":"Нет аккаунта? Зарегистрироваться");error.setText("");});
         submit.setOnClickListener(v->{
-            String base=serverField.getText().toString().trim();
+            String base=SERVER_URL;
             String n=nickField.getText().toString().trim();
             String pass=passField.getText().toString();
             String name=nameField.getText().toString().trim();
