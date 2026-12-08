@@ -36,7 +36,7 @@ public class ApiClient {
         try(OutputStream out=c.getOutputStream();FileInputStream in=new FileInputStream(file)){
             writePart(out,boundary,"to",String.valueOf(peer));
             if(voice)writePart(out,boundary,"voice_message","1");
-            String filename=file.getName().replace("\\","_").replace("\"","_");
+            String filename=file.getName().replace("\\","_").replace("\"","_").replaceFirst("^upload_[0-9]+_","");
             out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
             byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
             out.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));out.flush();
